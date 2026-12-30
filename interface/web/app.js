@@ -207,7 +207,7 @@ function takeBack() {
   if (!game?.canUndo || waiting === "user") return;
   // Without this the engine would replay the move straight away.
   if (engineOnly()) paused = true;
-  send("user", "/api/undo", {});
+  send("user", "/api/undo", { ply: game.ply });
 }
 
 async function startNewGame(event) {
@@ -406,6 +406,8 @@ function drawPlayer(id, color) {
 
 function drawMoves() {
   const list = element("moves");
+  // Follow the game, unless the user has scrolled up to read earlier moves.
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 10;
   const rows = game ? moveRows(game) : [];
   list.replaceChildren(...rows.map((row, index) => {
     const item = document.createElement("li");
@@ -423,7 +425,7 @@ function drawMoves() {
     }
     return item;
   }));
-  list.scrollTop = list.scrollHeight;
+  if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
 function drawControls() {

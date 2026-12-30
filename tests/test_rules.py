@@ -98,6 +98,7 @@ class FenTest(unittest.TestCase):
             "en passant rank": "4k3/8/8/3pP3/8/8/8/4K3 w - d5 0 1",
             "en passant without pawn": "4k3/8/8/4P3/8/8/8/4K3 w - d6 0 1",
             "en passant through a piece": "4k3/3n4/8/3pP3/8/8/8/4K3 w - d6 0 1",
+            "huge counter": "4k3/8/8/8/8/8/8/4K3 w - - 0 10000000000",
             "negative counter": "4k3/8/8/8/8/8/8/4K3 w - - -1 1",
             "move number zero": "4k3/8/8/8/8/8/8/4K3 w - - 0 0",
         }

@@ -65,7 +65,7 @@ class Match:
 
         self._stop_engines()  # before locking, to interrupt an engine that is thinking
         with self.lock:
-            self._stop_engines()
+            self._stop_engines()  # again, in case one was started in between
             self.game = game
             self.players = {"white": white, "black": black}
             self.forfeit = None  # outcome set when an engine misbehaves
@@ -100,8 +100,13 @@ class Match:
                 self._forfeit(side, "engine did not answer")
             return self._state()
 
-    def undo(self):
+    def undo(self, ply):
         with self.lock:
+            self._check_ply(ply, len(self.game.moves) - 1)
+            # The engine may have moved while this request waited for the lock.
+            # The player did not see that move, so it does not count.
+            while len(self.game.moves) > ply:
+                self.game.undo()
             if not self._can_undo():
                 raise RequestError(409, "nothing to undo")
             for _ in range(self._undo_plies()):
@@ -121,11 +126,16 @@ class Match:
     def _outcome(self):
         return self.forfeit or self.game.outcome()
 
-    def _check_turn(self, player, ply):
+    def _check_ply(self, ply, oldest=None):
+        """Refuse a request made for another point in the game."""
+        current = len(self.game.moves)
         if type(ply) is not int:
             raise RequestError(400, "ply must be a number")
-        if ply != len(self.game.moves):
+        if not (current if oldest is None else oldest) <= ply <= current:
             raise RequestError(409, "the game has changed since this request was made")
+
+    def _check_turn(self, player, ply):
+        self._check_ply(ply)
         if self._outcome():
             raise RequestError(409, "the game is over")
         if self.players[self.game.position.turn] != player:
@@ -223,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/engine-move":
             return self._json(match.engine_move(data.get("ply")))
         if path == "/api/undo":
-            return self._json(match.undo())
+            return self._json(match.undo(data.get("ply")))
         raise RequestError(404, "not found")
 
     def _check_host(self):
@@ -293,8 +303,10 @@ def main():
     except (OSError, OverflowError) as error:
         sys.exit(f"Cannot use port {options.port}: {error}\nTry another one, for example: --port 8001")
 
-    # Treat "kill" like Ctrl-C, so the engines are stopped in both cases.
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # Treat "kill" and closing the terminal like Ctrl-C, so the engines always stop.
+    # SIGINT is set too because background jobs start with it ignored.
+    for stop_signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(stop_signal, signal.default_int_handler)
     try:
         print(f"Play at http://{HOST}:{server.server_port} (Ctrl-C to stop)", flush=True)
         server.serve_forever()

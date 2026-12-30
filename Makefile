@@ -8,7 +8,12 @@ $(ENGINE): $(SOURCES) $(HEADERS) Makefile
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(SOURCES) -o $@
 
-.PHONY: play test clean
+# Slower, but stops with a clear message on memory errors and undefined behaviour.
+.PHONY: debug play test clean
+debug:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -O1 -g -fsanitize=address,undefined $(SOURCES) -o build/chessbot-debug
+
 play: $(ENGINE)
 	python3 interface/server.py
 

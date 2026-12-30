@@ -1,6 +1,8 @@
 """Runs a UCI chess engine as a subprocess and asks it for moves."""
 
+import os
 import queue
+import signal
 import subprocess
 import threading
 import time
@@ -58,7 +60,8 @@ class UciEngine:
         try:
             self.process.wait(QUIT_TIMEOUT)
         except subprocess.TimeoutExpired:
-            self.process.kill()
+            with suppress(OSError):  # it may have just ended
+                os.killpg(self.process.pid, signal.SIGKILL)  # and anything it started
             self.process.wait()
         with suppress(OSError):
             self.process.stdin.close()
@@ -74,8 +77,11 @@ class UciEngine:
         """Skip lines until one starts with keyword; return its words."""
         deadline = time.monotonic() + timeout
         while True:
+            remaining = deadline - time.monotonic()
             try:
-                line = self.lines.get(timeout=max(0, deadline - time.monotonic()))
+                if remaining <= 0:  # even if the engine keeps printing other lines
+                    raise queue.Empty
+                line = self.lines.get(timeout=remaining)
             except queue.Empty:
                 raise EngineTimeout(f"no {keyword} within {timeout} s") from None
             if line is None:

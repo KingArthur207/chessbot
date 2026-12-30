@@ -27,7 +27,10 @@ class UciTest(unittest.TestCase):
 
     def read_output(self):
         for line in self.process.stdout:
-            self.lines.put(line.decode().rstrip("\n"))
+            line = line.decode().rstrip("\n")
+            # Search progress is optional, so no test depends on it.
+            if not line.startswith("info ") or line.startswith("info string"):
+                self.lines.put(line)
 
     def tearDown(self):
         if self.process.poll() is None:

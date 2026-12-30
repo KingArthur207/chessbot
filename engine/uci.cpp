@@ -1,5 +1,7 @@
 #include "uci.h"
 
+#include <pthread.h>
+
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -8,7 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <sstream>
-#include <thread>
+#include <system_error>
 #include <vector>
 
 #include "engine.h"
@@ -93,7 +95,7 @@ class UciSession {
 public:
     ~UciSession() {
         stop();
-        if (searchThread_.joinable()) searchThread_.join();
+        joinSearch();
     }
 
     void run() {
@@ -185,23 +187,46 @@ private:
             return;
         }
         // Not part of UCI, but a common extension: "go perft <depth>".
+        // It runs on this thread, so other commands wait until it is done.
         if (!args.empty() && args[0] == "perft") {
             const auto depth = args.size() > 1 ? parseNumber(args[1]) : std::nullopt;
             if (depth && *depth >= 0 && *depth <= 100) runPerft(board_, int(*depth));
             else sendLine("info string usage: go perft <depth>");
             return;
         }
-        const SearchLimits limits = parseLimits(board_, args);
+        searchBoard_ = board_;
+        limits_ = parseLimits(board_, args);
         stop_ = false;
-        infinite_ = limits.infinite;
-        pondering_ = limits.ponder;
+        infinite_ = limits_.infinite;
+        pondering_ = limits_.ponder;
         searching_ = true;
-        searchThread_ = std::thread([this, board = board_, limits] { search(board, limits); });
+        startSearch();
+    }
+
+    // Uses pthread because std::thread cannot set the stack size, and its 512 KB
+    // on macOS is too little for a deep recursive search.
+    void startSearch() {
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setstacksize(&attributes, SEARCH_STACK_BYTES);
+        auto run = [](void* session) -> void* {
+            static_cast<UciSession*>(session)->search();
+            return nullptr;
+        };
+        const int error = pthread_create(&searchThread_, &attributes, run, this);
+        pthread_attr_destroy(&attributes);
+        if (error) throw std::system_error(error, std::generic_category(), "search thread");
+        threadStarted_ = true;
+    }
+
+    void joinSearch() {
+        if (threadStarted_) pthread_join(searchThread_, nullptr);
+        threadStarted_ = false;
     }
 
     // Runs on the search thread. Prints exactly one "bestmove".
-    void search(const Board& board, const SearchLimits& limits) {
-        const Move best = engine_.play(board, limits, stop_);
+    void search() {
+        const Move best = engine_.play(searchBoard_, limits_, stop_);
         {
             // "go infinite" and "go ponder" may not answer until the GUI says so.
             std::unique_lock<std::mutex> lock(mutex_);
@@ -229,14 +254,18 @@ private:
     // Otherwise waits for the last search thread to end.
     bool waitUntilIdle() {
         if (searching_ && !stop_) return false;
-        if (searchThread_.joinable()) searchThread_.join();
+        joinSearch();
         return true;
     }
 
     Engine engine_;
     Board board_;
 
-    std::thread searchThread_;
+    static constexpr size_t SEARCH_STACK_BYTES = 8 << 20;
+    pthread_t searchThread_;
+    bool threadStarted_ = false;
+    Board searchBoard_;    // what the search thread works on
+    SearchLimits limits_;
     std::atomic<bool> searching_{false};  // from "go" until just before "bestmove"
     std::atomic<bool> stop_{false};       // tells Engine::play to return
 

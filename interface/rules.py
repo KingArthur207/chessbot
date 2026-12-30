@@ -123,7 +123,7 @@ class Position:
         if turn not in ("w", "b"):
             raise ValueError(f"side to move must be w or b, not {turn!r}")
         for counter in (halfmoves, fullmoves):
-            if not (counter.isascii() and counter.isdigit()):
+            if not (counter.isascii() and counter.isdigit() and len(counter) <= 9):
                 raise ValueError(f"invalid move counter: {counter!r}")
 
         position = cls(

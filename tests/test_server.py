@@ -53,6 +53,8 @@ SHUFFLE = 'print("bestmove", next(m for m in "g1f3 f3g1 g8f6 f6g8".split() if m 
 ILLEGAL = 'print("bestmove e2e5", flush=True)'
 CRASH = "os._exit(1)"
 SILENT = "time.sleep(60)"
+CHATTY = 'while True: print("info depth 1", flush=True)'
+SLOW = "time.sleep(0.5); " + GOOD
 
 
 def is_running(pid):
@@ -115,6 +117,25 @@ class UciClientTest(EngineTestCase):
         engine.close()
         self.assertFalse(is_running(engine.process.pid))
 
+    def test_endless_info_lines_time_out(self):
+        engine = self.start(CHATTY)
+        with self.assertRaises(EngineTimeout):
+            engine.best_move(None, [], 10, grace=0.2)
+
+    def test_engine_behind_a_script_is_killed(self):
+        script = self.folder / "engine.sh"
+        script.write_text(f"#!/bin/sh\n'{self.fake_engine(SILENT)}'\nexit 0\n")
+        script.chmod(0o755)
+        engine = UciEngine(script)
+        engine.start()
+        with self.assertRaises(EngineTimeout):
+            engine.best_move(None, [], 10, grace=0.2)
+        engine.close()
+        deadline = time.monotonic() + 5
+        while is_running(self.pids()[0]) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(is_running(self.pids()[0]))
+
     def test_cannot_start(self):
         with self.assertRaises(EngineCrashed):
             UciEngine(self.folder / "missing")
@@ -162,6 +183,10 @@ class ServerTestCase(EngineTestCase):
         return json.loads(body)
 
 
+    def undo(self, expect=200):
+        return self.post("/api/undo", {"ply": self.state()["ply"]}, expect)
+
+
 class GameTest(ServerTestCase):
     def test_default_state(self):
         self.serve()
@@ -178,12 +203,12 @@ class GameTest(ServerTestCase):
         self.assertEqual((state["sans"], state["turn"], state["canUndo"]), (["e4"], "black", True))
         state = self.post("/api/engine-move", {"ply": 1})
         self.assertEqual((state["ply"], state["turn"]), (2, "white"))
-        state = self.post("/api/undo", {})
+        state = self.undo()
         self.assertEqual((state["ply"], state["turn"]), (0, "white"))
         # Undo while it is the engine's turn takes back only the human's move.
         self.post("/api/move", {"move": "d2d4", "ply": 0})
-        self.assertEqual(self.post("/api/undo", {})["ply"], 0)
-        self.post("/api/undo", {}, expect=409)
+        self.assertEqual(self.undo()["ply"], 0)
+        self.undo(expect=409)
 
     def test_undo_as_black(self):
         self.serve()
@@ -192,7 +217,19 @@ class GameTest(ServerTestCase):
         self.assertFalse(state["canUndo"])  # the human has not moved yet
         state = self.post("/api/move", {"move": state["legalMoves"][0], "ply": 1})
         state = self.post("/api/engine-move", {"ply": 2})
-        self.assertEqual(self.post("/api/undo", {})["ply"], 1)
+        self.assertEqual(self.undo()["ply"], 1)
+
+    def test_undo_while_the_engine_thinks(self):
+        self.serve(SLOW)
+        self.post("/api/new", {"white": "engine", "black": "engine"})
+        for ply in range(2):
+            self.post("/api/engine-move", {"ply": ply})
+        thinking = threading.Thread(target=self.post, args=("/api/engine-move", {"ply": 2}))
+        thinking.start()
+        while sum(line.startswith("go") for line in self.log()) < 3:
+            time.sleep(0.01)
+        self.assertEqual(self.post("/api/undo", {"ply": 2})["ply"], 1)
+        thinking.join()
 
     def test_human_game_to_checkmate(self):
         self.serve()
@@ -202,7 +239,7 @@ class GameTest(ServerTestCase):
         self.assertEqual(state["outcome"], {"result": "0-1", "reason": "checkmate"})
         self.assertEqual((state["check"], state["legalMoves"], state["sans"][-1]), ("e1", [], "Qh4#"))
         self.post("/api/move", {"move": "a2a3", "ply": 4}, expect=409)
-        self.assertEqual(self.post("/api/undo", {})["ply"], 3)
+        self.assertEqual(self.undo()["ply"], 3)
         self.assertEqual(self.pids(), [])  # no engine was needed
 
     def play_engine_game(self, fen=None):
@@ -247,7 +284,7 @@ class BadEngineTest(ServerTestCase):
         self.assertFalse(any(map(is_running, self.pids())))
         self.post("/api/engine-move", {"ply": 1}, expect=409)
         # Undo revives the game, and white loses if the white engine misbehaves.
-        self.assertIsNone(self.post("/api/undo", {})["outcome"])
+        self.assertIsNone(self.undo()["outcome"])
         self.post("/api/new", {"white": "engine", "black": "human"})
         state = self.post("/api/engine-move", {"ply": 0})
         self.assertEqual(state["outcome"], {"result": "0-1", "reason": reason})
@@ -400,6 +437,9 @@ class CommandLineTest(EngineTestCase):
 
     def test_kill_stops_the_engine(self):
         self.check_stop(signal.SIGTERM, GOOD, wait_for_reply=True)
+
+    def test_closing_the_terminal_stops_the_engine(self):
+        self.check_stop(signal.SIGHUP, SILENT, wait_for_reply=False)
 
 
 if __name__ == "__main__":

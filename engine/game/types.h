@@ -67,14 +67,12 @@ public:
     void add(Move m) { moves_[size_++] = m; }
     int size() const { return size_; }
     bool empty() const { return size_ == 0; }
+    Move& operator[](int i) { return moves_[i]; }
     Move operator[](int i) const { return moves_[i]; }
+    Move* begin() { return moves_; }
+    Move* end() { return moves_ + size_; }
     const Move* begin() const { return moves_; }
     const Move* end() const { return moves_ + size_; }
-    bool contains(Move m) const {
-        for (Move x : *this)
-            if (x == m) return true;
-        return false;
-    }
 
 private:
     Move moves_[256];

@@ -8,7 +8,7 @@ START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
 # (name, FEN, depth, nodes) from https://www.chessprogramming.org/Perft_Results
 PUBLISHED = [
-    ("1: start", START, 6, 119_060_324),
+    ("1: start", START, 7, 3_195_901_860),
     ("2: kiwipete", "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -",
      5, 193_690_690),
     ("3", "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 7, 178_633_661),
@@ -56,19 +56,29 @@ INVALID_FENS = [
 ]
 
 
+def setUpModule():
+    # One engine for all tests: starting it takes longer than most of them.
+    global engine
+    engine = subprocess.Popen([ENGINE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def tearDownModule():
+    engine.communicate("quit\n", timeout=10)
+
+
 def perft(position, depth):
     """Returns ({move: count}, total) for a UCI position such as "startpos"."""
-    commands = f"position {position}\ngo perft {depth}\nquit\n"
-    output = subprocess.run([ENGINE], input=commands, capture_output=True, text=True,
-                            timeout=120, check=True).stdout
-    counts, total = {}, None
-    for line in output.splitlines():
+    # The engine ignores an invalid position, which leaves it at startpos here.
+    engine.stdin.write(f"position startpos\nposition {position}\ngo perft {depth}\n")
+    engine.stdin.flush()
+    counts = {}
+    for line in engine.stdout:
         name, _, value = line.partition(": ")
         if name == "Nodes searched":
-            total = int(value)
-        elif value.isdigit():
+            return counts, int(value)
+        if value.strip().isdigit():
             counts[name] = int(value)
-    return counts, total
+    raise RuntimeError("the engine stopped")
 
 
 def legal_moves(fen, *played):

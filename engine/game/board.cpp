@@ -1,6 +1,7 @@
 #include "board.h"
 
 #include <algorithm>
+#include <cassert>
 #include <sstream>
 
 #include "attacks.h"
@@ -110,13 +111,15 @@ bool Board::setFen(const std::string& fen) {
     addRight('k', BLACK_KINGSIDE, BLACK, E8, H8);
     addRight('q', BLACK_QUEENSIDE, BLACK, E8, A8);
 
-    // Keep the en passant square only if a pawn really could have just passed it.
+    // Keep the en passant square only if a pawn really could have just passed it
+    // and, as in makeMove, an enemy pawn stands ready to capture.
     int epRank = b.side_ == WHITE ? 5 : 2;
     if (enPassant != "-" && enPassant[1] == char('1' + epRank)) {
         Square ep = epRank * 8 + (enPassant[0] - 'a');
         int forward = b.side_ == WHITE ? 8 : -8;
         if ((b.pieces(~b.side_, PAWN) & bit(ep - forward)) &&
-            !(b.occupied() & (bit(ep) | bit(ep + forward))))
+            !(b.occupied() & (bit(ep) | bit(ep + forward))) &&
+            (PAWN_ATTACKS[~b.side_][ep] & b.pieces(b.side_, PAWN)))
             b.enPassant_ = int8_t(ep);
     }
 
@@ -125,6 +128,7 @@ bool Board::setFen(const std::string& fen) {
 }
 
 void Board::makeMove(Move m) {
+    assert(!m.isNull());
     const Square from = m.from(), to = m.to();
     const Color us = side_, them = ~side_;
     const PieceType piece = pieceAt_[from];
