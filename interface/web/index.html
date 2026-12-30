@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>chessbot</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <section class="board-column" aria-label="Game">
+      <h1 class="visually-hidden">chessbot</h1>
+
+      <div id="problem" class="problem" role="alert" hidden>
+        <span id="problem-text"></span>
+        <button id="retry" type="button">Retry</button>
+      </div>
+
+      <div id="player-top" class="player"></div>
+      <div id="board" role="grid" aria-label="Chess board. Arrow keys move between squares, Enter selects."></div>
+      <div id="player-bottom" class="player"></div>
+    </section>
+
+    <section class="panel" aria-label="Controls">
+      <p class="status"><span id="result" class="result" hidden></span><span id="status">Connecting…</span></p>
+      <p id="announcement" class="visually-hidden" aria-live="polite"></p>
+
+      <div class="buttons">
+        <button id="undo" type="button">Take back</button>
+        <button id="flip" type="button">Flip board</button>
+      </div>
+
+      <div id="engine-controls" class="buttons" hidden>
+        <button id="pause" type="button">Pause</button>
+        <button id="step" type="button">Step</button>
+        <label class="speed">Speed
+          <select id="speed">
+            <option value="1500">Slow</option>
+            <option value="600" selected>Normal</option>
+            <option value="150">Fast</option>
+            <option value="0">Maximum</option>
+          </select>
+        </label>
+      </div>
+
+      <h2>Moves</h2>
+      <ol id="moves" tabindex="0" aria-label="Moves"></ol>
+
+      <h2>New game</h2>
+      <form id="new-game">
+        <label>White
+          <select id="new-white">
+            <option value="human">Human</option>
+            <option value="engine">Engine</option>
+          </select>
+        </label>
+        <label>Black
+          <select id="new-black">
+            <option value="human">Human</option>
+            <option value="engine" selected>Engine</option>
+          </select>
+        </label>
+        <label class="wide">Start position (optional)
+          <input id="new-fen" type="text" placeholder="FEN" autocomplete="off" autocapitalize="off"
+                 spellcheck="false" aria-describedby="new-error">
+        </label>
+        <p id="new-error" class="error wide" role="alert" hidden></p>
+        <button class="primary wide" type="submit">New game</button>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="promotion" aria-labelledby="promotion-title">
+    <h2 id="promotion-title">Promote to</h2>
+    <div id="promotion-choices" class="choices">
+      <button type="button" data-piece="q" aria-label="Queen">♛&#xFE0E;</button>
+      <button type="button" data-piece="r" aria-label="Rook">♜&#xFE0E;</button>
+      <button type="button" data-piece="b" aria-label="Bishop">♝&#xFE0E;</button>
+      <button type="button" data-piece="n" aria-label="Knight">♞&#xFE0E;</button>
+    </div>
+    <button id="promotion-cancel" type="button">Cancel</button>
+  </dialog>
+</body>
+</html>
